@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -65,6 +66,9 @@ type mcpFileSpec struct {
 	loads string
 	// tryIt replaces the usual suggestion printed once connected.
 	tryIt string
+	// command is the program name on PATH that shows the tool is installed,
+	// when it differs from the platform name ("droid" for factory).
+	command string
 }
 
 func plainEntry(command string, args []string) map[string]any {
@@ -87,7 +91,8 @@ var mcpFileAgents = map[string]mcpFileSpec{
 	// geminicli.com/docs/tools/mcp-server
 	"gemini": {label: "Gemini CLI", path: ".gemini/settings.json", serversKey: "mcpServers", entry: plainEntry,
 		loads: "A new Gemini CLI session loads it."},
-	// docs.github.com add-mcp-servers, and VS Code reads the same global file.
+	// docs.github.com add-mcp-servers. This is the GitHub Copilot CLI's file:
+	// Copilot chat inside VS Code reads VS Code's own mcp.json, not this one.
 	"copilot": {label: "GitHub Copilot", path: ".copilot/mcp-config.json", homeEnv: "COPILOT_HOME", serversKey: "mcpServers",
 		entry: func(command string, args []string) map[string]any {
 			return map[string]any{"type": "local", "command": command, "args": args, "tools": []string{"*"}}
@@ -107,13 +112,13 @@ var mcpFileAgents = map[string]mcpFileSpec{
 		loads: "A new Amp thread loads it."},
 	// docs.factory.com/cli/configuration/mcp
 	"factory": {label: "Factory Droid", path: ".factory/mcp.json", serversKey: "mcpServers", entry: stdioEntry,
-		loads: "A new Droid session loads it."},
+		loads: "A new Droid session loads it.", command: "droid"},
 	// qwenlm.github.io/qwen-code-docs developers/tools/mcp-server
 	"qwen": {label: "Qwen Code", path: ".qwen/settings.json", serversKey: "mcpServers", entry: plainEntry,
 		loads: "A new Qwen Code session loads it."},
 	// docs.augmentcode.com/cli/integrations
 	"augment": {label: "Augment", path: ".augment/settings.json", serversKey: "mcpServers", entry: plainEntry,
-		loads: "A new Auggie session loads it."},
+		loads: "A new Auggie session loads it.", command: "auggie"},
 	// docs.devin.ai/cli/extensibility/mcp/configuration
 	"devin": {label: "Devin", path: ".config/devin/mcp_config.json", serversKey: "mcpServers", entry: plainEntry,
 		loads: "A new Devin session loads it."},
@@ -157,6 +162,54 @@ func (c *fileAgent) mcpPath() string {
 	}
 	return path
 }
+
+/*
+Discover refuses a tool that is not on this computer.
+
+WHY. Discovery used to be only a name: `contro1 connect copilot` printed "Found
+GitHub Copilot", registered an agent for it and wrote its settings file on a
+computer where it was never installed. The owner then held an agent that
+nothing would ever run as.
+
+Installed means any one of: its settings folder exists, its command is on PATH,
+or the person named the folder (--platform-config-dir, or the tool's own
+environment variable). Naming agents with --agent skips the check, as it skips
+discovery.
+*/
+func (c *fileAgent) Discover(ctx context.Context) (Instance, []Subject, error) {
+	if len(explicit(c.opts.Agents)) == 0 && !c.installed() {
+		return Instance{}, nil, fmt.Errorf(
+			"%s was not found on this computer: there is no %s folder and no %s command. "+
+				"Install %s and open it once, then run contro1 connect %s again. "+
+				"If it keeps its settings somewhere else, name that folder with --platform-config-dir",
+			c.label, filepath.Dir(c.mcpPath()), c.commandName(), c.label, c.platform)
+	}
+	return c.localCodingAgent.Discover(ctx)
+}
+
+func (c *fileAgent) commandName() string {
+	if c.spec.command != "" {
+		return c.spec.command
+	}
+	return c.platform
+}
+
+func (c *fileAgent) installed() bool {
+	if c.opts.ConfigDir != "" {
+		return true
+	}
+	if c.spec.homeEnv != "" && strings.TrimSpace(os.Getenv(c.spec.homeEnv)) != "" {
+		return true
+	}
+	if info, err := os.Stat(filepath.Dir(c.mcpPath())); err == nil && info.IsDir() {
+		return true
+	}
+	_, err := lookPath(c.commandName())
+	return err == nil
+}
+
+// lookPath is exec.LookPath, a seam for tests.
+var lookPath = exec.LookPath
 
 func (c *fileAgent) SafeTest() string {
 	if c.spec.tryIt != "" {

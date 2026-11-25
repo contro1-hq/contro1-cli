@@ -16,8 +16,19 @@ $arch = if ([Environment]::Is64BitOperatingSystem) {
 
 $version = $env:CONTRO1_VERSION
 if (-not $version) {
-  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "contro1-install" }
-  $version = $rel.tag_name
+  # WHY NOT THE API FIRST: api.github.com allows 60 unauthenticated requests an
+  # hour per IP address, and a whole office shares one. The releases/latest
+  # page redirects to the newest tag with no such limit; the API is the fallback.
+  try {
+    $req = [System.Net.WebRequest]::Create("https://github.com/$repo/releases/latest")
+    $req.Method = "HEAD"; $req.AllowAutoRedirect = $false; $req.UserAgent = "contro1-install"
+    $resp = $req.GetResponse(); $location = $resp.Headers["Location"]; $resp.Close()
+    if ($location -match '/releases/tag/(v[^/?#]+)') { $version = $Matches[1] }
+  } catch {}
+  if (-not $version) {
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "contro1-install" }
+    $version = $rel.tag_name
+  }
 }
 if (-not $version) { throw "could not determine latest version; set CONTRO1_VERSION" }
 $verNoV = $version.TrimStart("v")

@@ -26,6 +26,13 @@ case "$arch" in
 esac
 
 version="${CONTRO1_VERSION:-}"
+# Why not the API first: api.github.com allows 60 unauthenticated requests an
+# hour per IP address, and a whole office shares one. The releases/latest page
+# redirects to the newest tag with no such limit; the API is the fallback.
+if [ -z "$version" ]; then
+  version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" 2>/dev/null \
+    | sed -nE 's#.*/releases/tag/(v[^/?#]+).*#\1#p')
+fi
 if [ -z "$version" ]; then
   version=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
     | grep '"tag_name":' | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')

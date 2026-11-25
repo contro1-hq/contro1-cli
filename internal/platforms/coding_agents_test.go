@@ -494,3 +494,56 @@ func TestARevokedConnectionIsTreatedAsAbsent(t *testing.T) {
 		t.Fatalf("the remaining agent is used: %+v %v", got, err)
 	}
 }
+
+// A tool that is not on this computer is not "found": no agent, no settings
+// file. Any one sign of it is enough: its settings folder, its command on PATH,
+// or a folder the person named.
+func TestAFilePlatformThatIsNotInstalledIsNotFound(t *testing.T) {
+	saved := lookPath
+	defer func() { lookPath = saved }()
+	lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	t.Setenv("COPILOT_HOME", "")
+
+	discover := func(opts Options) error {
+		a := newFileAgent("copilot", opts)
+		a.machine = &testMachine
+		a.hostname = func() (string, error) { return "Laptop-7", nil }
+		a.mappingPath = filepath.Join(t.TempDir(), "none.json")
+		_, _, err := a.Discover(context.Background())
+		return err
+	}
+
+	home := t.TempDir()
+	err := discover(Options{Home: home})
+	if err == nil || !strings.Contains(err.Error(), "GitHub Copilot was not found on this computer") {
+		t.Fatalf("not installed must be refused, got %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, ".copilot")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal("discovery must not create the settings folder")
+	}
+
+	if err := discover(Options{Home: home, Agents: []string{"copilot@chosen"}}); err != nil {
+		t.Fatalf("--agent skips discovery and its check: %v", err)
+	}
+	if err := discover(Options{Home: home, ConfigDir: filepath.Join(home, "elsewhere")}); err != nil {
+		t.Fatalf("a named folder counts as installed: %v", err)
+	}
+
+	lookPath = func(name string) (string, error) {
+		if name == "copilot" {
+			return "/usr/local/bin/copilot", nil
+		}
+		return "", exec.ErrNotFound
+	}
+	if err := discover(Options{Home: home}); err != nil {
+		t.Fatalf("its command on PATH counts as installed: %v", err)
+	}
+
+	lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	if err := os.MkdirAll(filepath.Join(home, ".copilot"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := discover(Options{Home: home}); err != nil {
+		t.Fatalf("its settings folder counts as installed: %v", err)
+	}
+}
