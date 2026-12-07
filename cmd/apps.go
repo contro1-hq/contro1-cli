@@ -433,6 +433,9 @@ func init() {
 				}
 				say(fmt.Sprintf("%s: renewed, valid until %s.", renewed.Subject, renewed.ExpiresAt.Format("2006-01-02")))
 			}
+			if renewAgent == "" {
+				_ = noteRenewCheck(now)
+			}
 			if len(failures) > 0 {
 				msg := strings.Join(failures, "; ")
 				if renewQuiet {

@@ -397,6 +397,23 @@ func (e *systemDoctorEnv) mcpServersFromPlatform(ctx context.Context) ([]doctor.
 	return out, nil
 }
 
+// LastRenewCheck is when `apps renew-nanoclaw` last ran a full check on this
+// computer (doctor.RenewCheckEnv). Zero when none ever did.
+func (e *systemDoctorEnv) LastRenewCheck(platform string) time.Time {
+	if platform != "nanoclaw" {
+		return time.Time{}
+	}
+	path, err := nanoLeasePath()
+	if err != nil {
+		return time.Time{}
+	}
+	f, err := loadNanoLeases(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return f.LastCheckedAt
+}
+
 // LeaseExpiry is the recorded expiry of a NanoClaw subject's MCP lease
 // (doctor.LeaseExpiryEnv). Recorded by apps enable and each renewal.
 func (e *systemDoctorEnv) LeaseExpiry(platform, subject string) (time.Time, bool) {

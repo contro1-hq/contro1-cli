@@ -47,3 +47,16 @@ func TestAPIURLCheck(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+func TestRenewRunningCheck(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	if c := RenewRunningCheck("nanoclaw", now.Add(-5*time.Hour), now); c.Status != runtimeproto.CheckOK {
+		t.Fatalf("checked 5 hours ago is fine: %+v", c)
+	}
+	for name, last := range map[string]time.Time{"never": {}, "stale": now.Add(-30 * time.Hour)} {
+		c := RenewRunningCheck("nanoclaw", last, now)
+		if c.Status != runtimeproto.CheckRepairable || !strings.Contains(c.Message, "skills/add-contro1") || c.NextCommand != "contro1 apps renew-nanoclaw" {
+			t.Fatalf("%s: nothing renewing must say how to fix it: %+v", name, c)
+		}
+	}
+}

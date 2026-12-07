@@ -135,3 +135,63 @@ func TestRenewNanoLeaseLapsedNeedsOwner(t *testing.T) {
 		t.Fatalf("a lapsed lease must send the person to the owner, got %v", err)
 	}
 }
+
+// The NanoClaw channel and an older crontab line can both renew at once. The
+// one that loses the race is told "already renewed", which is success when the
+// record already names the new lease.
+func TestRenewNanoLeaseRenewedByAnotherRunIsSuccess(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	prev := brokerPoster
+	brokerPoster = func(context.Context, string, string, []byte) (int, []byte, error) {
+		return 409, []byte(`{"error":"already_renewed","replaced_by":"lse_newnewnew"}`), nil
+	}
+	defer func() { brokerPoster = prev }()
+	noOnecli := func(context.Context, ...string) ([]byte, error) { return nil, errors.New("OneCLI must not be called") }
+	old := nanoLease{Subject: "g1", LeaseID: "lse_oldoldold", Endpoint: "unix:///x.sock"}
+
+	// Nothing else recorded a new lease: the person still has to hear about it.
+	if _, err := renewNanoLease(context.Background(), old, noOnecli); err == nil {
+		t.Fatal("already renewed with no newer record on this computer must stay an error")
+	}
+
+	winner := nanoLease{Subject: "g1", LeaseID: "lse_newnewnew", ExpiresAt: time.Now().Add(30 * 24 * time.Hour).UTC().Truncate(time.Second)}
+	if err := recordNanoLease(winner); err != nil {
+		t.Fatal(err)
+	}
+	got, err := renewNanoLease(context.Background(), old, noOnecli)
+	if err != nil {
+		t.Fatalf("a renewal another run finished is success, got %v", err)
+	}
+	if got.LeaseID != "lse_newnewnew" {
+		t.Fatalf("want the lease the other run recorded, got %+v", got)
+	}
+}
+
+func TestRenewCheckIsRecordedWithoutLosingLeases(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	if err := recordNanoLease(nanoLease{Subject: "g1", LeaseID: "lse_aaaaaaaa"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	if err := noteRenewCheck(now); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordNanoLease(nanoLease{Subject: "g1", LeaseID: "lse_bbbbbbbb"}); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := nanoLeasePath()
+	f, err := loadNanoLeases(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.LastCheckedAt.Equal(now) || len(f.Leases) != 1 || f.Leases[0].LeaseID != "lse_bbbbbbbb" {
+		t.Fatalf("check time and leases must both survive: %+v", f)
+	}
+	if got := (&systemDoctorEnv{}).LastRenewCheck("nanoclaw"); !got.Equal(now) {
+		t.Fatalf("doctor reads the check time, got %v", got)
+	}
+}

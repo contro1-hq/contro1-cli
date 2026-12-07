@@ -192,6 +192,43 @@ func LeaseExpiryCheck(platform, subject string, expires, now time.Time) runtimep
 	return check
 }
 
+// RenewCheckEnv is optional on an Env: when a renewal check of the MCP
+// credentials this computer handed out last ran. Zero when none ever did.
+type RenewCheckEnv interface {
+	LastRenewCheck(platform string) time.Time
+}
+
+// renewCheckStale is how long without a renewal check means nothing is
+// running one. The NanoClaw channel checks every 6 hours.
+const renewCheckStale = 24 * time.Hour
+
+/*
+RenewRunningCheck says whether anything on this computer renews the agent's
+Contro1 credential.
+
+WHY. The expiry check speaks up a week before the end, and only when somebody
+runs doctor. A host whose renewal never ran showed green until then: a crontab
+line that WSL never executed, and a NanoClaw channel too old to renew. This
+asks the earlier question, is anything checking at all.
+*/
+func RenewRunningCheck(platform string, last, now time.Time) runtimeproto.Check {
+	check := runtimeproto.Check{ID: "lease_renewal_running", Label: "Contro1 credentials renew themselves", Status: runtimeproto.CheckOK}
+	fix := "Update the Contro1 channel in " + platform + " (skills/add-contro1 in the connector, v0.2.7 or later) and restart " + platform + ". It renews every 6 hours while " + platform + " runs."
+	switch {
+	case last.IsZero():
+		check.Status, check.Actor = runtimeproto.CheckRepairable, "you"
+		check.Message = "Nothing on this computer has checked them for renewal yet. " + fix
+		check.NextCommand = "contro1 apps renew-nanoclaw"
+	case now.Sub(last) > renewCheckStale:
+		check.Status, check.Actor = runtimeproto.CheckRepairable, "you"
+		check.Message = fmt.Sprintf("Last checked on %s. Either %s is not running, or its Contro1 channel is too old to renew. %s", last.UTC().Format("2006-01-02 15:04 UTC"), platform, fix)
+		check.NextCommand = "contro1 apps renew-nanoclaw"
+	default:
+		check.Message = fmt.Sprintf("Last checked %s.", last.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	return check
+}
+
 // ErrNotApplicable is a question the platform has no answer to, which is not
 // a finding.
 var ErrNotApplicable = errors.New("not applicable on this platform")
@@ -342,6 +379,7 @@ func Run(ctx context.Context, env Env, platform string) Report {
 
 	if mapping != nil {
 		installsMcp := false
+		leaseRecorded := false
 		for _, e := range mapping.Entries {
 			addApproverChecks(ctx, &r, env, platform, e)
 			if name := env.McpServerName(platform, e.PlatformSubject); name != "" {
@@ -353,9 +391,14 @@ func Run(ctx context.Context, env Env, platform string) Report {
 			addLeaseExposureChecks(ctx, &r, env, e)
 			if le, ok := env.(LeaseExpiryEnv); ok {
 				if expires, recorded := le.LeaseExpiry(platform, e.PlatformSubject); recorded {
+					leaseRecorded = true
 					add(&r, LeaseExpiryCheck(platform, e.PlatformSubject, expires, time.Now()))
 				}
 			}
+		}
+		// Once per computer, and only where a credential was handed out.
+		if rc, ok := env.(RenewCheckEnv); ok && leaseRecorded {
+			add(&r, RenewRunningCheck(platform, rc.LastRenewCheck(platform), time.Now()))
 		}
 		if installsMcp {
 			addMcpIsolationChecks(ctx, &r, env, platform, mapping, discovered)

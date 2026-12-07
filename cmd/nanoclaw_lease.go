@@ -29,10 +29,18 @@ involved like a server bug.
 
 OneCLI refreshes OAuth tokens only for the providers compiled into it; a
 custom service is a static secret to it. So the host renews: this file records
-which lease was handed to OneCLI, and `contro1 apps renew-nanoclaw`, run on a
-schedule, swaps it for a new one well before it expires. The broker proves the
-request with its DPoP key, and the server only extends a lease that is still
-live, so a lapsed one still needs the owner.
+which lease was handed to OneCLI, and `contro1 apps renew-nanoclaw` swaps it
+for a new one well before it expires. The broker proves the request with its
+DPoP key, and the server only extends a lease that is still live, so a lapsed
+one still needs the owner.
+
+Two things run it. The Contro1 channel inside NanoClaw, every six hours while
+NanoClaw runs: it is the person's own process, so it has their PATH and their
+OneCLI settings. And a crontab line, as a backup for a host where NanoClaw is
+stopped for weeks. The crontab line alone was not enough: on a host where cron
+never ran (WSL starts no cron daemon) an agent in daily use lost Contro1 after
+30 days. The Contro1 service cannot do it either: it runs as its own system
+account and has no access to the person's OneCLI.
 */
 
 // renewBefore is how long before expiry a lease is renewed. Wide on purpose:
@@ -52,6 +60,25 @@ type nanoLease struct {
 
 type nanoLeaseFile struct {
 	Leases []nanoLease `json:"leases"`
+	// LastCheckedAt is when a renewal check last ran on this computer, whether
+	// or not anything was due. Doctor reads it: a credential nothing checks
+	// expires in silence, which is how hosts lost Contro1 before.
+	LastCheckedAt time.Time `json:"last_checked_at,omitempty"`
+}
+
+// noteRenewCheck records that a renewal check ran. Written after the renewals,
+// on a fresh read, so it never undoes a lease one of them recorded.
+func noteRenewCheck(now time.Time) error {
+	path, err := nanoLeasePath()
+	if err != nil {
+		return err
+	}
+	f, err := loadNanoLeases(path)
+	if err != nil {
+		return err
+	}
+	f.LastCheckedAt = now.UTC()
+	return saveNanoLeases(path, f)
 }
 
 func nanoLeasePath() (string, error) {
@@ -161,6 +188,9 @@ func renewNanoLease(ctx context.Context, l nanoLease, run onecliRunner) (nanoLea
 		return l, err
 	}
 	if status != http.StatusOK {
+		if done, ok := renewedElsewhere(status, raw, l); ok {
+			return done, nil
+		}
 		return l, renewRefusal(status, raw, l.Subject)
 	}
 	var next renewedLease
@@ -184,6 +214,41 @@ func renewNanoLease(ctx context.Context, l nanoLease, run onecliRunner) (nanoLea
 		return renewed, fmt.Errorf("renewed, but could not record it locally: %w", err)
 	}
 	return renewed, nil
+}
+
+/*
+renewedElsewhere recognizes a renewal another run on this computer finished.
+
+Two things renew: the NanoClaw channel (every six hours while NanoClaw runs)
+and the crontab line older setups installed. When both read the record before
+either wrote it, the second is told the lease was already renewed. That is
+success, not a fault, when the record now names a different lease for the same
+agent group: the other run handed OneCLI the new one and wrote it down.
+*/
+func renewedElsewhere(status int, raw []byte, l nanoLease) (nanoLease, bool) {
+	if status != http.StatusConflict {
+		return l, false
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) != nil || body.Error != "already_renewed" {
+		return l, false
+	}
+	path, err := nanoLeasePath()
+	if err != nil {
+		return l, false
+	}
+	f, err := loadNanoLeases(path)
+	if err != nil {
+		return l, false
+	}
+	for _, current := range f.Leases {
+		if current.Subject == l.Subject && current.LeaseID != "" && current.LeaseID != l.LeaseID {
+			return current, true
+		}
+	}
+	return l, false
 }
 
 /*
@@ -346,8 +411,8 @@ func afterNanoLeaseInstalled(ctx context.Context, l nanoLease, progress func(str
 		return
 	}
 	if ok, reason := ensureRenewalSchedule(ctx); !ok {
-		progress("Warning: " + reason + ", so nothing will renew this credential automatically. Run `contro1 apps renew-nanoclaw` at least weekly, or schedule it.")
+		progress("Note: " + reason + ". The Contro1 channel in NanoClaw renews this credential while NanoClaw runs; if NanoClaw is stopped for more than three weeks, run `contro1 apps renew-nanoclaw` before starting it.")
 		return
 	}
-	progress("The credential renews itself: checked every 6 hours, renewed a week before it expires.")
+	progress("The credential renews itself: the Contro1 channel in NanoClaw checks every 6 hours while it runs, and a scheduled check backs it up. It is renewed a week before it expires.")
 }
