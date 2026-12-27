@@ -374,6 +374,11 @@ func RunElevated(args []string) (int, error) {
 	return int(code), nil
 }
 
+// ElevationDeclinedMessage is what a dismissed UAC prompt means.
+func ElevationDeclinedMessage() string {
+	return "The Windows administrator prompt was not approved, so nothing was set up. Run the command again and choose Yes."
+}
+
 // SudoHint is empty on Windows; elevation uses UAC.
 func SudoHint(string) string { return "" }
 

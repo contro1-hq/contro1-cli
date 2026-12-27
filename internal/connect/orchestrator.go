@@ -461,7 +461,11 @@ func (o *Orchestrator) Run(ctx context.Context, opts Options) runtimeproto.NextS
 				ns := step(p, runtimeproto.StateNeedsLocalConfirmation, "Registering an agent key with the local Contro1 service needs an administrator on this computer. The service itself may already be running: its control channel refuses unelevated callers by design.")
 				ns.WaitingFor = &runtimeproto.WaitingFor{Kind: "local_administrator"}
 				ns.NextCommand = o.cmd(opts, "--yes")
-				if hint := installer.SudoHint(o.cmd(opts, "--yes")); hint != "" {
+				if errors.Is(err, installer.ErrElevationDeclined) {
+					// A person was asked and it did not go through. The same
+					// command asks again, in words; sudo -v would not.
+					ns.Message = installer.ElevationDeclinedMessage()
+				} else if hint := installer.SudoHint(o.cmd(opts, "--yes")); hint != "" {
 					ns.NextCommand = hint
 				}
 				// The ticket was not used; a fresh prepare will issue a new one.

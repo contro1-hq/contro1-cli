@@ -335,6 +335,9 @@ func TestDeclinedElevationIsResumable(t *testing.T) {
 	if ns.State != runtimeproto.StateNeedsLocalConfirmation || ns.WaitingFor == nil || ns.WaitingFor.Kind != "local_administrator" {
 		t.Fatalf("%+v", ns)
 	}
+	if ns.Message != installer.ElevationDeclinedMessage() || strings.Contains(ns.NextCommand, "sudo") {
+		t.Fatalf("a refused password says so, and the same command asks again: %+v", ns)
+	}
 	br.registerErr = nil
 	api.batch = BatchView{State: "pending"}
 	opts.NoWait = true

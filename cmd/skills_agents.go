@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/contro1-hq/contro1-cli/internal/config"
+	"github.com/contro1-hq/contro1-cli/internal/platforms"
 	"github.com/spf13/cobra"
 )
 
@@ -130,7 +131,7 @@ func detectAgents(home string, usePath bool) []string {
 	}
 	if usePath {
 		for client, binary := range agentBinaries {
-			if _, err := exec.LookPath(binary); err == nil {
+			if platforms.HasCommand(home, binary) {
 				found[client] = true
 			}
 		}

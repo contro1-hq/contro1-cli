@@ -351,7 +351,7 @@ func (c *claudeCode) McpChanges(ctx context.Context, subjects []string) []Change
 	subject := subjects[0]
 	e, err := c.entryFor(ctx, subject)
 	if errors.Is(err, errNoClaude) {
-		return []Change{{Kind: "mcp", Description: "Claude Code's claude command was not found from here, so connect names the one line to run instead: " + claudeManualAdd(subject)}}
+		return []Change{{Kind: "mcp", Description: "The claude command was not found on this computer (https://claude.com/claude-code). Once it is installed, this line gives Claude Code the Contro1 tools: " + claudeManualAdd(subject)}}
 	}
 	if e.found && (e.pinned || (e.serves && !e.ours)) {
 		return nil
@@ -390,7 +390,7 @@ func (c *claudeCode) InstallMcp(ctx context.Context, subjects []string, j *Journ
 	if errors.Is(err, errNoClaude) {
 		// v0.2.27 finished here with success, and it still does: the agent is
 		// connected, and the MCP server is one line the person runs.
-		out.ToDo = append(out.ToDo, "Let Claude Code use Contro1 (the MCP server). The claude command was not found from here, so run it yourself: "+claudeManualAdd(subject))
+		out.ToDo = append(out.ToDo, "Let Claude Code use Contro1 (the MCP server). The claude command was not found on this computer. Install it (https://claude.com/claude-code), open a new terminal, then run: "+claudeManualAdd(subject))
 		return out, nil
 	}
 	if err != nil {

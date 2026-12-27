@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -87,6 +89,37 @@ func TestClaudeMissingIsAStepForThePersonNotAFailure(t *testing.T) {
 	out, err := a.(McpInstaller).InstallMcp(context.Background(), []string{ccSubject}, &Journal{})
 	if err != nil || len(out.ToDo) != 1 || !strings.Contains(out.ToDo[0], want) {
 		t.Fatalf("a still-to-do with the exact line, not an error: %+v %v", out, err)
+	}
+}
+
+func TestClaudeOffPathIsFoundWhereItsInstallerPutIt(t *testing.T) {
+	home := t.TempDir()
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name = "claude.exe"
+	}
+	bin := filepath.Join(home, ".local", "bin", name)
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	added := false
+	run := func(_ context.Context, command string, args ...string) ([]byte, error) {
+		if command != bin {
+			return nil, &exec.Error{Name: command, Err: exec.ErrNotFound}
+		}
+		if args[1] == "get" {
+			return nil, errors.New("no server by that name")
+		}
+		added = args[1] == "add"
+		return nil, nil
+	}
+	a, _ := New("claude-code", Options{Home: home, Runner: run})
+	out, err := a.(McpInstaller).InstallMcp(context.Background(), []string{"claude-code@mac"}, &Journal{})
+	if err != nil || !added || len(out.ToDo) != 0 {
+		t.Fatalf("added=%v out=%+v err=%v", added, out, err)
 	}
 }
 

@@ -171,7 +171,7 @@ GitHub Copilot", registered an agent for it and wrote its settings file on a
 computer where it was never installed. The owner then held an agent that
 nothing would ever run as.
 
-Installed means any one of: its settings folder exists, its command is on PATH,
+Installed means any one of: its settings folder exists, its command is here (on PATH or where installers put it),
 or the person named the folder (--platform-config-dir, or the tool's own
 environment variable). Naming agents with --agent skips the check, as it skips
 discovery.
@@ -204,8 +204,10 @@ func (c *fileAgent) installed() bool {
 	if info, err := os.Stat(filepath.Dir(c.mcpPath())); err == nil && info.IsDir() {
 		return true
 	}
-	_, err := lookPath(c.commandName())
-	return err == nil
+	if c.platform == "cursor" && HasCommand(c.opts.Home, "cursor-agent") {
+		return true // Cursor's terminal agent, without the app.
+	}
+	return HasCommand(c.opts.Home, c.commandName())
 }
 
 // lookPath is exec.LookPath, a seam for tests.

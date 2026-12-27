@@ -2,9 +2,9 @@ package cmd
 
 import (
 	"os"
-	"os/exec"
 
 	"github.com/contro1-hq/contro1-cli/internal/output"
+	"github.com/contro1-hq/contro1-cli/internal/platforms"
 	"github.com/spf13/cobra"
 )
 
@@ -156,8 +156,7 @@ func runBridgeDoctor(_ *cobra.Command, _ []string) error {
 	}
 	switch target {
 	case "openclaw":
-		_, err := exec.LookPath("openclaw")
-		add("OpenClaw CLI", err == nil, "openclaw")
+		add("OpenClaw CLI", commandAvailable("openclaw"), "openclaw")
 	case "nanoclaw":
 		add("NanoClaw CLI", commandAvailable(bridgeNcl), bridgeNcl)
 		add("NanoClaw approval resolver", true, "contro1 channel adapter (add-contro1 skill); decisions resolve through NanoClaw's own approval handler")
@@ -168,7 +167,8 @@ func runBridgeDoctor(_ *cobra.Command, _ []string) error {
 // commandAvailable accepts a command on PATH or a path to an executable, since
 // NanoClaw's ncl usually lives at <checkout>/bin/ncl rather than on PATH.
 func commandAvailable(command string) bool {
-	if _, err := exec.LookPath(command); err == nil {
+	home, _ := os.UserHomeDir()
+	if platforms.HasCommand(home, command) {
 		return true
 	}
 	info, err := os.Stat(command)

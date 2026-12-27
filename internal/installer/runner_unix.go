@@ -193,8 +193,8 @@ func RunElevated(args []string) (int, error) {
 	if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
 		return -1, ErrNeedsElevation
 	}
-	fmt.Fprintln(os.Stderr, "Setting up the Contro1 service needs administrator approval (sudo).")
-	cmd := exec.Command(sudo, argv...)
+	fmt.Fprintln(os.Stderr, "The Contro1 service keeps the agent's key where the agent cannot read it. Setting it up needs this computer's administrator password, not your Contro1 password.")
+	cmd := exec.Command(sudo, append([]string{"-p", passwordPrompt(runtime.GOOS)}, argv...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
 	code, err := exitCode(cmd.Run())
 	if err == nil && code == 1 {
@@ -202,6 +202,24 @@ func RunElevated(args []string) (int, error) {
 		return code, ErrElevationDeclined
 	}
 	return code, err
+}
+
+// passwordPrompt says which password sudo wants and that typing it shows
+// nothing. "Password:" alone, right after a Contro1 sign-in, read as the
+// Contro1 password, and three wrong guesses ended a first connection.
+func passwordPrompt(goos string) string {
+	if goos == "darwin" {
+		return "Password you use to unlock this Mac (nothing shows as you type): "
+	}
+	return "Password for %p on this computer (nothing shows as you type): "
+}
+
+// ElevationDeclinedMessage is what a refused sudo means and how to get past it.
+func ElevationDeclinedMessage() string {
+	if runtime.GOOS == "darwin" {
+		return "The Mac password was not accepted, so nothing was set up. Use the password that unlocks this Mac, and check Caps Lock and the keyboard language. This Mac user must be an administrator (System Settings > Users & Groups)."
+	}
+	return "The administrator password was not accepted, so nothing was set up. Use this computer's password, and check Caps Lock and the keyboard language. This user must be allowed to use sudo."
 }
 
 func exitCode(err error) (int, error) {

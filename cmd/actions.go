@@ -161,6 +161,10 @@ func renderInvocation(pr *config.Profile, m map[string]any) error {
 	}
 	if notRun := asMap(m["not_run"]); len(notRun) > 0 {
 		infof("Accepted but not run: %s", str(notRun["message"]))
+	} else if blocked := asMap(m["blocked"]); len(blocked) > 0 && str(m["state"]) == "ready" {
+		// Persisted on the invocation, so `get` and `watch` show it too, not
+		// only the reply to `invoke`. It runs by itself once this is fixed.
+		infof("Cannot start yet (%s): %s It runs by itself once this is fixed.", str(blocked["code"]), str(blocked["message"]))
 	}
 	if reason := str(m["result_unavailable"]); reason != "" {
 		infof("%s", reason)
@@ -218,6 +222,7 @@ func runActionGet(_ *cobra.Command, args []string) error {
 func runActionWatch(_ *cobra.Command, args []string) error {
 	deadline := time.Now().Add(actionsWatchTimeout)
 	lastState := ""
+	lastBlocked := ""
 
 	for {
 		invocation, pr, err := fetchInvocation(args[0])
@@ -231,6 +236,12 @@ func runActionWatch(_ *cobra.Command, args []string) error {
 		if state != lastState {
 			infof("state: %s", state)
 			lastState = state
+		}
+		if blocked := asMap(invocation["blocked"]); len(blocked) > 0 && state == "ready" {
+			if code := str(blocked["code"]); code != lastBlocked {
+				infof("cannot start yet (%s): %s", code, str(blocked["message"]))
+				lastBlocked = code
+			}
 		}
 		if actionTerminalStates[state] {
 			return renderInvocation(pr, invocation)

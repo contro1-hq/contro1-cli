@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -108,10 +107,12 @@ type Adapter interface {
 // Runner executes platform CLIs; tests substitute a fake.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
+// ExecRunner runs a platform's command, on PATH or where its installer put it.
 func ExecRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, name, args...).Output()
+	home, _ := os.UserHomeDir()
+	return findingRunner(execOnce, home)(ctx, name, args...)
 }
 
 // Options configure adapters. Every guessed location is overridable.
@@ -144,6 +145,7 @@ func New(platform string, opts Options) (Adapter, error) {
 	if opts.Home == "" {
 		opts.Home, _ = os.UserHomeDir()
 	}
+	opts.Runner = findingRunner(opts.Runner, opts.Home)
 	switch platform {
 	case "openclaw":
 		return &openClaw{opts: opts}, nil
