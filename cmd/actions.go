@@ -219,6 +219,21 @@ func runActionGet(_ *cobra.Command, args []string) error {
 	return renderInvocation(pr, invocation)
 }
 
+// blockedNow is the code stopping a ready Action, "" when nothing does, and
+// the line to print when that is news. Keeping "" once it clears is what makes
+// the same block returning news again.
+func blockedNow(invocation map[string]any, last string) (code, note string) {
+	blocked := asMap(invocation["blocked"])
+	if len(blocked) == 0 || str(invocation["state"]) != "ready" {
+		return "", ""
+	}
+	code = str(blocked["code"])
+	if code != last {
+		note = fmt.Sprintf("cannot start yet (%s): %s", code, str(blocked["message"]))
+	}
+	return code, note
+}
+
 func runActionWatch(_ *cobra.Command, args []string) error {
 	deadline := time.Now().Add(actionsWatchTimeout)
 	lastState := ""
@@ -237,11 +252,9 @@ func runActionWatch(_ *cobra.Command, args []string) error {
 			infof("state: %s", state)
 			lastState = state
 		}
-		if blocked := asMap(invocation["blocked"]); len(blocked) > 0 && state == "ready" {
-			if code := str(blocked["code"]); code != lastBlocked {
-				infof("cannot start yet (%s): %s", code, str(blocked["message"]))
-				lastBlocked = code
-			}
+		var note string
+		if lastBlocked, note = blockedNow(invocation, lastBlocked); note != "" {
+			infof("%s", note)
 		}
 		if actionTerminalStates[state] {
 			return renderInvocation(pr, invocation)

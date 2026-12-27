@@ -96,6 +96,33 @@ func TestACommandOnPathIsRunAsItIs(t *testing.T) {
 	}
 }
 
+// The node beside a tool runs it, not an older one earlier on PATH.
+func TestAToolRunsWithTheNodeBesideIt(t *testing.T) {
+	old, own := t.TempDir(), t.TempDir()
+	write := func(dir, name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	var tool string
+	if runtime.GOOS == "windows" {
+		write(old, "fakenode.cmd", "@echo old\r\n")
+		write(own, "fakenode.cmd", "@echo own\r\n")
+		tool = write(own, "tool.cmd", "@call fakenode\r\n")
+	} else {
+		write(old, "fakenode", "#!/bin/sh\necho old\n")
+		write(own, "fakenode", "#!/bin/sh\necho own\n")
+		tool = write(own, "tool", "#!/bin/sh\nexec fakenode\n")
+	}
+	t.Setenv("PATH", old+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := execOnce(context.Background(), tool)
+	if err != nil || strings.TrimSpace(string(out)) != "own" {
+		t.Fatalf("%q %v", out, err)
+	}
+}
+
 func TestNvmNewestVersionFirst(t *testing.T) {
 	home := t.TempDir()
 	for _, v := range []string{"v9.11.2", "v22.4.1", "v20.19.0"} {

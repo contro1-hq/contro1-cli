@@ -116,12 +116,12 @@ func findingRunner(run Runner, home string) Runner {
 }
 
 // execOnce runs one program. A program named by its full path gets its own
-// folder at the end of PATH: a Node tool installed there starts with
-// "env node", and that node is beside it.
+// folder first on PATH: a Node tool installed there starts with "env node",
+// and the node it was installed with is beside it, not an older one elsewhere.
 func execOnce(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	if filepath.IsAbs(name) {
-		cmd.Env = append(os.Environ(), "PATH="+os.Getenv("PATH")+string(os.PathListSeparator)+filepath.Dir(name))
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(name)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	return cmd.Output()
 }
